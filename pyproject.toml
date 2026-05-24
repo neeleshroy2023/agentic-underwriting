@@ -2,13 +2,31 @@
 name = "agentic-underwriting"
 version = "0.1.0"
 description = "LangGraph underwriting agent on Lambda with DynamoDB checkpointing"
+readme = "README.md"
 requires-python = ">=3.11"
+license = { file = "LICENSE" }
+authors = [{ name = "Neelesh Roy" }]
+keywords = ["langgraph", "anthropic", "claude", "aws", "lambda", "underwriting", "agent"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Libraries",
+]
 dependencies = [
     "langgraph>=0.2.50",
     "anthropic>=0.40.0",
     "boto3>=1.34.0",
     "pydantic>=2.7",
 ]
+
+[project.urls]
+Homepage = "https://github.com/neeleshroy2023/agentic-underwriting"
+Repository = "https://github.com/neeleshroy2023/agentic-underwriting"
+Issues = "https://github.com/neeleshroy2023/agentic-underwriting/issues"
 
 [project.optional-dependencies]
 dev = [
