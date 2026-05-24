@@ -1,5 +1,16 @@
 # Agentic Underwriting
 
+[![CI](https://github.com/neeleshroy2023/agentic-underwriting/actions/workflows/tests.yml/badge.svg)](https://github.com/neeleshroy2023/agentic-underwriting/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![LangGraph](https://img.shields.io/badge/LangGraph-0.2%2B-1C3C3C?logo=langchain&logoColor=white)](https://langchain-ai.github.io/langgraph/)
+[![Claude](https://img.shields.io/badge/Claude-Haiku%204.5-D97757?logo=anthropic&logoColor=white)](https://www.anthropic.com/claude/haiku)
+[![AWS Lambda](https://img.shields.io/badge/AWS-Lambda-FF9900?logo=awslambda&logoColor=white)](https://aws.amazon.com/lambda/)
+[![DynamoDB](https://img.shields.io/badge/AWS-DynamoDB-4053D6?logo=amazondynamodb&logoColor=white)](https://aws.amazon.com/dynamodb/)
+[![SAM](https://img.shields.io/badge/AWS-SAM-FF4F8B?logo=amazonaws&logoColor=white)](https://aws.amazon.com/serverless/sam/)
+[![Pydantic](https://img.shields.io/badge/Pydantic-v2-E92063?logo=pydantic&logoColor=white)](https://docs.pydantic.dev/)
+[![Tests](https://img.shields.io/badge/tests-pytest%20%2B%20moto-0A9EDC?logo=pytest&logoColor=white)](https://docs.pytest.org/)
+
 Multi-step LangGraph agent that ingests an insurance submission, extracts required fields with Claude Haiku 4.5, evaluates appetite rules, and routes to a triage queue. Pauses for a human underwriter at two gates (low-confidence extraction, borderline appetite) and resumes from a DynamoDB checkpoint via SQS.
 
 ## Try it (live deployment for reviewers)
@@ -128,6 +139,11 @@ app/
     resume_handler.py   # SQS-triggered, resumes paused graph
 infra/template.yaml    # SAM: API GW, 3 Lambdas, DDB, FIFO SQS + DLQ
 tests/                 # pytest + moto
+events/                # Sample event payloads for `sam local invoke`
+.github/workflows/     # GitHub Actions CI (pytest on push / PR)
+.env.example           # Documented runtime env vars
+.python-version        # 3.11 (for pyenv users)
+LICENSE                # MIT
 pyproject.toml
 ```
 
@@ -263,3 +279,7 @@ Three Pydantic-validated rules in `app/rules.py` (property / gl / cyber). Edit t
 ## Models
 
 `LLM_MODEL` env var, default `claude-haiku-4-5-20251001`. The extract and triage prompts use ephemeral prompt caching on the system message so repeated calls reuse cached prefixes.
+
+## License
+
+[MIT](LICENSE) © Neelesh Roy
