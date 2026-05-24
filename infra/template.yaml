@@ -18,7 +18,7 @@ Globals:
         DDB_TABLE: !Ref StateTable
         RESUME_QUEUE_URL: !Ref ResumeQueue
         LLM_MODEL: claude-haiku-4-5-20251001
-        ANTHROPIC_API_KEY: !Sub '{{resolve:secretsmanager:${AnthropicSecretArn}:SecretString:api_key}}'
+        ANTHROPIC_SECRET_ARN: !Ref AnthropicSecretArn
 
 Resources:
   StateTable:
@@ -66,6 +66,10 @@ Resources:
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref StateTable
+        - Statement:
+            Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource: !Ref AnthropicSecretArn
       Events:
         Post:
           Type: Api
@@ -101,6 +105,10 @@ Resources:
             TableName: !Ref StateTable
         - SQSPollerPolicy:
             QueueName: !GetAtt ResumeQueue.QueueName
+        - Statement:
+            Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource: !Ref AnthropicSecretArn
       Events:
         Sqs:
           Type: SQS

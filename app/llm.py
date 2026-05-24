@@ -4,11 +4,27 @@ import json
 import os
 from functools import lru_cache
 
+import boto3
 from anthropic import Anthropic
 
 from app.schemas import ExtractedFields, TriageDecision, AppetiteDecision
 
 MODEL = os.environ.get("LLM_MODEL", "claude-haiku-4-5-20251001")
+
+
+@lru_cache(maxsize=1)
+def _api_key() -> str:
+    """Return ANTHROPIC_API_KEY. If unset, fetch from Secrets Manager."""
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    if key:
+        return key
+    arn = os.environ.get("ANTHROPIC_SECRET_ARN")
+    if not arn:
+        raise RuntimeError("neither ANTHROPIC_API_KEY nor ANTHROPIC_SECRET_ARN is set")
+    sm = boto3.client("secretsmanager")
+    resp = sm.get_secret_value(SecretId=arn)
+    payload = json.loads(resp["SecretString"])
+    return payload["api_key"]
 
 EXTRACT_SYSTEM = """You are an insurance underwriting data extractor.
 Given a raw submission JSON, return a STRICT JSON object matching the ExtractedFields schema.
@@ -33,7 +49,7 @@ Return ONLY the JSON object."""
 
 @lru_cache(maxsize=1)
 def _client() -> Anthropic:
-    return Anthropic()
+    return Anthropic(api_key=_api_key())
 
 
 def _cached_system(text: str) -> list[dict]:
@@ -47,7 +63,13 @@ def _call(system: str, user: str, max_tokens: int = 1024) -> str:
         system=_cached_system(system),
         messages=[{"role": "user", "content": user}],
     )
-    return "".join(block.text for block in resp.content if block.type == "text").strip()
+    text = "".join(block.text for block in resp.content if block.type == "text").strip()
+    # Haiku sometimes wraps JSON in markdown fences. Strip them.
+    if text.startswith("```"):
+        text = text.split("\n", 1)[1] if "\n" in text else text[3:]
+        if text.endswith("```"):
+            text = text[: -3].rstrip()
+    return text
 
 
 def extract_fields(raw_submission: dict) -> ExtractedFields:
