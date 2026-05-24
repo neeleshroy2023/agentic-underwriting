@@ -1,0 +1,119 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Agentic underwriting submission triage
+
+Parameters:
+  AnthropicSecretArn:
+    Type: String
+    Description: Secrets Manager ARN holding ANTHROPIC_API_KEY
+
+Globals:
+  Function:
+    Runtime: python3.11
+    Timeout: 60
+    MemorySize: 512
+    Architectures: [arm64]
+    Environment:
+      Variables:
+        DDB_TABLE: !Ref StateTable
+        RESUME_QUEUE_URL: !Ref ResumeQueue
+        LLM_MODEL: claude-haiku-4-5-20251001
+        ANTHROPIC_API_KEY: !Sub '{{resolve:secretsmanager:${AnthropicSecretArn}:SecretString:api_key}}'
+
+Resources:
+  StateTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: uw-agent-state
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  ResumeDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: uw-resume-dlq.fifo
+      FifoQueue: true
+      MessageRetentionPeriod: 1209600
+
+  ResumeQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: uw-resume.fifo
+      FifoQueue: true
+      ContentBasedDeduplication: false
+      VisibilityTimeout: 120
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt ResumeDLQ.Arn
+        maxReceiveCount: 3
+
+  IngestFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: uw-ingest
+      CodeUri: ../
+      Handler: app.handlers.ingest_handler.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref StateTable
+      Events:
+        Post:
+          Type: Api
+          Properties:
+            Path: /submissions
+            Method: POST
+
+  ResolveFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: uw-resolve
+      CodeUri: ../
+      Handler: app.handlers.resolve_handler.handler
+      Policies:
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt ResumeQueue.QueueName
+      Events:
+        Post:
+          Type: Api
+          Properties:
+            Path: /submissions/{id}/resolve
+            Method: POST
+
+  ResumeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: uw-resume
+      CodeUri: ../
+      Handler: app.handlers.resume_handler.handler
+      Timeout: 120
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref StateTable
+        - SQSPollerPolicy:
+            QueueName: !GetAtt ResumeQueue.QueueName
+      Events:
+        Sqs:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt ResumeQueue.Arn
+            BatchSize: 1
+            FunctionResponseTypes: [ReportBatchItemFailures]
+
+Outputs:
+  ApiUrl:
+    Description: HTTPS endpoint
+    Value: !Sub 'https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod'
+  StateTableName:
+    Value: !Ref StateTable
+  ResumeQueueUrl:
+    Value: !Ref ResumeQueue
