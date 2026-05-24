@@ -2,6 +2,99 @@
 
 Multi-step LangGraph agent that ingests an insurance submission, extracts required fields with Claude Haiku 4.5, evaluates appetite rules, and routes to a triage queue. Pauses for a human underwriter at two gates (low-confidence extraction, borderline appetite) and resumes from a DynamoDB checkpoint via SQS.
 
+## Try it (live deployment for reviewers)
+
+A live instance is deployed on AWS for hands-on testing. No setup required — just `curl`.
+
+**Base URL:** Please email me for the API Gateway BASE_URL - neeleshroy.2020@gmail.com
+
+### What you are exercising
+
+Each request walks a 5-node LangGraph (`ingest → extract → validate → appetite → triage`), with Claude Haiku 4.5 calls at `extract` and `triage`. Pause points use LangGraph `interrupt()` — state is checkpointed to DynamoDB (custom `BaseCheckpointSaver` over a single table) so the graph can be resumed from a different Lambda invocation triggered by SQS.
+
+### Notes for reviewers
+
+- Submission IDs are idempotent — reuse one and you'll see the original result, not a re-run.
+- Tests covering the happy path, OUT verdict, and HITL pause/resume live in `tests/` and run with `pytest -q` (uses `moto`, no AWS creds needed).
+- The deployment may be torn down after the review window. If a URL returns DNS errors, the stack has been removed — see the **Deploy to AWS** section below to redeploy your own copy.
+
+### 1. Happy path — clean submission, runs end-to-end
+
+```bash
+curl -s -X POST <BASE_URL> \
+  -H 'content-type: application/json' \
+  -d '{
+    "submission_id": "demo-happy-001",
+    "insured_name": "Acme Roofing",
+    "broker": "BrokerCo",
+    "lob": "property",
+    "naics": "23816",
+    "state": "CA",
+    "tiv": 4500000,
+    "requested_limit": 10000000,
+    "prior_loss_ratio": 0.25,
+    "effective_date": "2026-06-01"
+  }' | jq
+```
+
+Expected: `HTTP 200`, `status: "DONE"`, `appetite.verdict: "IN"`, `triage.queue: "fast_track"`.
+
+### 2. Out of appetite — declined automatically
+
+```bash
+curl -s -X POST <BASE_URL> \
+  -H 'content-type: application/json' \
+  -d '{
+    "submission_id": "demo-out-001",
+    "insured_name": "OOS Customer",
+    "broker": "BrokerCo",
+    "lob": "property",
+    "naics": "23816",
+    "state": "WY",
+    "tiv": 4500000,
+    "requested_limit": 10000000,
+    "prior_loss_ratio": 0.25,
+    "effective_date": "2026-06-01"
+  }' | jq
+```
+
+Expected: `HTTP 200`, `appetite.verdict: "OUT"`, `triage.queue: "decline"`.
+
+### 3. Human-in-the-loop — borderline appetite pauses the graph
+
+```bash
+curl -s -X POST <BASE_URL> \
+  -H 'content-type: application/json' \
+  -d '{
+    "submission_id": "demo-hitl-001",
+    "insured_name": "Risky Roofing",
+    "broker": "BrokerCo",
+    "lob": "property",
+    "naics": "23816",
+    "state": "CA",
+    "tiv": 4500000,
+    "requested_limit": 10000000,
+    "prior_loss_ratio": 0.60,
+    "effective_date": "2026-06-01"
+  }' | jq
+```
+
+Expected: `HTTP 202`, `status: "AWAITING_HUMAN"`, `interrupt.gate: "borderline_appetite"`. The graph is paused; its state lives in DynamoDB.
+
+Now resume by posting an underwriter decision. This publishes to SQS; the resume Lambda reloads the checkpoint and continues from where it paused:
+
+```bash
+curl -s -X POST <BASE_URL>/demo-hitl-001/resolve \
+  -H 'content-type: application/json' \
+  -d '{
+    "gate": "borderline_appetite",
+    "override_verdict": "IN",
+    "notes": "underwriter approved, known account"
+  }' | jq
+```
+
+Expected: `HTTP 202`, `status: "queued"`. Wait ~5 seconds for the resume Lambda to process the SQS message, then submit a fresh request with a *new* `submission_id` if you want to see another full run — the resumed run completes asynchronously and updates its own DynamoDB row to `status=DONE`.
+
 ## Architecture
 
 ```
